@@ -31,6 +31,35 @@ def amplitude_db(spectrum, frame_length=N):
     amplitude = np.maximum(amplitude, 1e-5)
     return 20 * np.log10(amplitude)
 
+def refine_peak(frame, k):
+    a, b, c = frame[k-1], frame[k], frame[k+1]
+    return (a-c) / (a-2*b+c) / 2
+
+def track_pitch(signal, sample_rate):
+    levels = amplitude_db(stft(signal))
+    pitches = []
+    for frame in levels:
+        k = np.argmax(frame)
+        p = refine_peak(frame, k)
+        pitches.append((k+p) * sample_rate / N)
+    return np.array(pitches)
+
+sample_rate = 44100
+t = np.arange(sample_rate) / sample_rate
+signal = np.where(t < 0.5,
+                  np.sin(2 * np.pi * 440 * t),
+                  np.sin(2 * np.pi * 660 * t))
+
+pitches = track_pitch(signal, sample_rate)
+times = (np.arange(len(pitches)) * H + N/2) / sample_rate
+
+plt.plot(times, pitches, ".")
+plt.xlabel("Time (s)")
+plt.ylabel("Pitch (Hz)")
+plt.ylim(0, 1000)
+plt.show()
+
+"""
 samples, sample_rate = sf.read("chords.wav")
 
 signal = to_mono(samples)
@@ -47,5 +76,6 @@ plt.xlabel("Time (s)")
 plt.ylabel("Frequency (Hz)")
 plt.colorbar(label="dB")
 plt.show()
+"""
 
 # %%
