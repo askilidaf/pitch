@@ -44,38 +44,61 @@ def track_pitch(signal, sample_rate):
         pitches.append((k+p) * sample_rate / N)
     return np.array(pitches)
 
+def difference(frame, max_lag):
+    W = len(frame) - max_lag
+    d = np.zeros(max_lag)
+    for lag in range(max_lag):
+        original = frame[:W]
+        shifted = frame[lag:lag+W]
+        d[lag] = sum((original - shifted) ** 2)
+    return d
+
+def normalize_difference(d):
+    result = np.ones(len(d))
+    for lag in range(1, len(d)):
+        average = np.mean(d[1:lag+1])
+        result[lag] = d[lag] / average
+    return result
+
+def find_period(d_norm, cutoff=0.1):
+    for lag in range(1, len(d_norm)-1):
+        if d_norm[lag] < cutoff and d_norm[lag+1] >= d_norm[lag]:
+            return lag
+    return None
+
+def yin_pitch(frame, sample_rate, max_lag=700):
+    d = difference(frame, max_lag)
+    d_norm = normalize_difference(d)
+    period = find_period(d_norm)
+    if period is None:
+        return np.nan
+    p = refine_peak(d_norm, period)
+    return sample_rate / (period + p)
+
+def track_yin(signal, sample_rate):
+    frames = frame_signal(signal, N, H)
+    return np.array([yin_pitch(frame, sample_rate) for frame in frames])
+
+
 sample_rate = 44100
 t = np.arange(sample_rate) / sample_rate
-signal = np.where(t < 0.5,
-                  np.sin(2 * np.pi * 440 * t),
-                  np.sin(2 * np.pi * 660 * t))
+f = 220
 
-pitches = track_pitch(signal, sample_rate)
-times = (np.arange(len(pitches)) * H + N/2) / sample_rate
+signal = (0.3 * np.sin(2 * np.pi * f * t)
+        + 0.6 * np.sin(2 * np.pi * 2*f * t)
+        + 0.2 * np.sin(2 * np.pi * 3*f * t))
 
-plt.plot(times, pitches, ".")
+times = (np.arange(1 + (len(signal) - N) // H) * H + N/2) / sample_rate
+
+plt.figure()
+plt.plot(times, track_pitch(signal, sample_rate), ".", label="FFT peak")
+plt.plot(times, track_yin(signal, sample_rate), ".", label="YIN")
+plt.ylim(0, 600)
 plt.xlabel("Time (s)")
 plt.ylabel("Pitch (Hz)")
-plt.ylim(0, 1000)
+plt.legend()
 plt.show()
 
-"""
-samples, sample_rate = sf.read("chords.wav")
-
-signal = to_mono(samples)
-spectrum = stft(signal)
-
-num_frames, num_bins = spectrum.shape
-frequencies = np.arange(num_bins) * sample_rate / N
-times = (np.arange(num_frames) * H + N/2) / sample_rate
-
-plt.pcolormesh(times, frequencies, amplitude_db(spectrum).T,
-               cmap="magma", vmin=-80, vmax=0)
-plt.ylim(0, 4000)
-plt.xlabel("Time (s)")
-plt.ylabel("Frequency (Hz)")
-plt.colorbar(label="dB")
-plt.show()
-"""
+plt.savefig("octave_error.png", dpi=150)
 
 # %%
